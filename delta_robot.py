@@ -33,11 +33,6 @@ def set_axes_equal(ax):
     ax.set_zlim3d([z_middle - plot_radius, z_middle + plot_radius])
 
 
-# Clamp input to arccos(.) so singularities are avoided
-def safe_acos(x):
-    return np.arccos(np.clip(x, -1.0, 1.0))
-
-
 # Solve inverse kinematics
 def inverse_kinematics(P):
     Px, Py, Pz = P
@@ -51,12 +46,40 @@ def inverse_kinematics(P):
         dy = Px*np.sin(phi[i]) + Py*np.cos(phi[i])
         dz = Pz
 
-        th3 = safe_acos(dy/b)
-        th2 = safe_acos((dx**2 + dz**2 - a**2 - (b*np.sin(th3))**2)/(2*a*b*np.sin(th3)))
+        val_3 = dy / b
+        if abs(val_3) > 1.0:
+            raise ValueError(f"Target out of reach (theta_3) for arm {i}")
+        th3 = np.arccos(val_3)
 
-        F = a + b*np.sin(th3)*np.cos(th2)
-        G = -b*np.sin(th3)*np.sin(th2)
-        th1 = np.arctan2(dx*G + dz*F, dx*F - dz*G)
+        num = dx**2 + dz**2 - a**2 - b**2 * np.sin(th3)**2
+        den = 2 * a * b * np.sin(th3)
+        val_2 = num / den
+        if abs(val_2) > 1.0:
+            raise ValueError(f"Target out of reach (theta_2) for arm {i}")
+        th2 = -np.arccos(val_2)
+
+        F = a + b * np.sin(th3) * np.cos(th2)
+        G = -b * np.sin(th3) * np.sin(th2)
+
+        A_q = F + dx
+        B_q = -2 * G
+        C_q = dx - F
+
+        discriminant = B_q**2 - 4 * A_q * C_q
+        if discriminant < 0:
+            raise ValueError(f"Target out of reach (theta_1) for arm {i}")
+
+        q_plus  = (-B_q + np.sqrt(discriminant)) / (2 * A_q)
+        q_minus = (-B_q - np.sqrt(discriminant)) / (2 * A_q)
+
+        th1_plus  = 2 * np.arctan(q_plus)
+        th1_minus = 2 * np.arctan(q_minus)
+
+        L = b * np.sin(th3)
+        z_plus  = a * np.sin(th1_plus)  + L * np.sin(th1_plus  + th2)
+        z_minus = a * np.sin(th1_minus) + L * np.sin(th1_minus + th2)
+
+        th1 = th1_plus if abs(z_plus - dz) < abs(z_minus - dz) else th1_minus
 
         theta1.append(th1)
         theta2.append(th2)
@@ -177,9 +200,9 @@ ax_x = plt.axes([0.2,0.15,0.6,0.03])
 ax_y = plt.axes([0.2,0.10,0.6,0.03])
 ax_z = plt.axes([0.2,0.05,0.6,0.03])
 
-sx = Slider(ax_x,"X",-0.5,0.5,valinit=P[0])
-sy = Slider(ax_y,"Y",-0.5,0.5,valinit=P[1])
-sz = Slider(ax_z,"Z",-1.2,-0.3,valinit=P[2])
+sx = Slider(ax_x,"X",-0.2,0.2,valinit=P[0])
+sy = Slider(ax_y,"Y",-0.2,0.2,valinit=P[1])
+sz = Slider(ax_z,"Z",-1,-0.5,valinit=P[2])
 
 
 # Update robot configuration based on slider input
